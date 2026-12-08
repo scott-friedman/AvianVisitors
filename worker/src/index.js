@@ -40,8 +40,12 @@
 
 import { frameMirrorInfo, frameMirrorPng, frameConfirmed } from './panel-mirror.js';
 import puppeteer from '@cloudflare/puppeteer';
+import { recordDaySong, daySongInfo, daySongAudio } from './day-song.js';
 import { dayShape, daysFromRows } from './day-shape.js';
 import { nightPlan, nightKey, moonPhase, starReason, rankCallers, NIGHT_DEFAULTS, STAR } from './night.js';
+
+// Must match the second entry in wrangler.toml [triggers] crons.
+const DAY_SONG_CRON = '20 7 * * *';   // 2:20-3:20 am in Sudbury: yesterday is done
 
 const CORS = {
   'Access-Control-Allow-Origin': '*', // public read-only data
@@ -237,6 +241,13 @@ export default {
   // Cron ([triggers] in wrangler.toml, ET daylight only): Mojo's periodic
   // "detections". See the MOJO block below for what/why/how-to-remove.
   async scheduled(event, env, ctx) {
+    // Nightly: record the latest full day's song to one audio file (day-song.js).
+    if (event.cron === DAY_SONG_CRON) {
+      ctx.waitUntil(recordDaySong(env)
+        .then((r) => console.log('[day-song]', JSON.stringify(r)))
+        .catch((err) => console.error('[day-song] record failed:', err)));
+      return;
+    }
     // A transient D1 reset just loses this tick (self-heals in 30 min) — but
     // log it, or cron failures vanish without a trace.
     ctx.waitUntil(mojoVisit(env).catch((err) => console.error('[mojo] cron tick failed:', err)));
@@ -256,6 +267,18 @@ async function dispatch(request, env, url, path) {
   }
   if (path === '/api/clip' && request.method === 'POST') {
     return await clip(request, env, url);
+  }
+  if (path === '/api/day-song' && (request.method === 'GET' || request.method === 'HEAD')) {
+    return await daySongAudio(request, env, CORS);
+  }
+  if (path === '/api/day-song.json' && request.method === 'GET') {
+    return await daySongInfo(env, CORS);
+  }
+  // Record it now instead of waiting for the night (the ingest secret).
+  if (path === '/api/day-song/record' && request.method === 'POST') {
+    if (!(await secretMatches(request.headers.get('X-Avian-Secret') || '', env.AVIAN_INGEST_SECRET)))
+      return json({ error: 'unauthorized' }, 401);
+    return json(await recordDaySong(env), 200, { 'Cache-Control': 'no-store' });
   }
   if (path === '/api/recording' && request.method === 'GET') {
     return await recording(request, env, url);

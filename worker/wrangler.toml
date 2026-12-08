@@ -75,7 +75,8 @@ HEARTBEAT_MAX_AGE_SECONDS = "2700"
 # night (believable, and no nighttime /frame.png re-renders). Remove this block
 # together with the MOJO section + scheduled() in src/index.js to retire him.
 [triggers]
-crons = ["*/30 10-23 * * *"]
+# The second runs day-song.js: the latest day's song recorded to one file.
+crons = ["*/30 10-23 * * *", "20 7 * * *"]
 
 # NOTE: AVIAN_INGEST_SECRET, FRAME_KEY, COVERAGE_WEBHOOK_URL, and
 # COVERAGE_WEBHOOK_KEY are SECRETS, not vars. Set them with:
